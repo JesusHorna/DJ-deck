@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DJ Deck — Consola DJ Global</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body data-booth="bunker">
+    <div class="console-shell">
+      <!-- TOP BOOTH HEADER -->
+      <header class="booth-header">
+        <div class="brand-cluster">
+          <div class="brand-emblem" aria-hidden="true">
+            <img src="/icon-dj.png" width="32" height="32" alt="" class="brand-pixel-icon" />
+          </div>
+          <div class="brand-copy">
+            <h1>DJ Deck</h1>
+            <span id="active-device-label" class="device-subtitle">Detectando salida de audio...</span>
+          </div>
+        </div>
+
+        <div class="header-controls">
+          <div class="booth-switcher" role="group" aria-label="Iluminación de cabina">
+            <button type="button" class="booth-chip active" data-booth-btn="bunker">Búnker 3AM</button>
+            <button type="button" class="booth-chip" data-booth-btn="afterglow">Afterglow</button>
+            <button type="button" class="booth-chip" data-booth-btn="vinyl">Vinyl Rosa</button>
+          </div>
+
+          <button type="button" id="btn-apo-status" class="apo-pill warn" title="Estado del motor Equalizer APO">
+            <span id="apo-pill-text">Comprobando APO...</span>
+          </button>
+
+          <button type="button" id="btn-bypass" class="bypass-switch active" aria-pressed="false" title="Atajo: tecla B">
+            <span id="bypass-label">EQ Activo</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- APO SETUP BANNER (shown automatically if Equalizer APO isn't installed or linked) -->
+      <section id="apo-banner" class="apo-banner hidden" aria-live="polite">
+        <div class="apo-banner-copy">
+          <strong id="apo-banner-title">Motor global Equalizer APO pendiente</strong>
+          <span id="apo-banner-msg">Instala Equalizer APO una sola vez para que esta consola ecualice YouTube, juegos y todo Windows con 0 ms de latencia.</span>
+        </div>
+        <div class="apo-banner-actions">
+          <button type="button" id="btn-banner-download" class="btn-secondary">Descargar APO</button>
+          <button type="button" id="btn-banner-link" class="btn-accent">Vincular APO</button>
+          <button type="button" id="btn-banner-configurator" class="btn-secondary">Selector salidas</button>
+          <button type="button" id="btn-banner-recheck" class="btn-ghost">Verificar</button>
+        </div>
+      </section>
+
+      <!-- STAGE 1: SPECTRUM + FREQUENCY RESPONSE CURVE -->
+      <section class="spectrum-stage">
+        <div class="stage-bar">
+          <div class="stage-title-group">
+            <span class="panel-heading">Analizador en vivo y curva de respuesta</span>
+            <span id="readout-peak" class="metric-chip">Pico curva: +0.0 dB</span>
+            <span id="readout-preamp" class="metric-chip">Preamp efectivo: +0.0 dB</span>
+          </div>
+
+          <div class="stage-right-group">
+            <label class="toggle-chip" title="Si lo activas, baja el volumen general para compensar picos positivos (desactívalo para máxima potencia)">
+              <input type="checkbox" id="chk-anticlip" />
+              <span>Anti-Clip seguro</span>
+            </label>
+
+            <label class="device-scope-wrap" title="Aplicar EQ a todas las salidas o solo a un dispositivo específico">
+              <span class="scope-label">Destino:</span>
+              <select id="select-device-filter" class="scope-select">
+                <option value="all">Todas las salidas</option>
+              </select>
+            </label>
+
+            <button type="button" id="btn-reset-all" class="btn-ghost">Reset 0 dB</button>
+          </div>
+        </div>
+
+        <div class="canvas-frame">
+          <canvas id="spectrum-canvas" width="1160" height="176"></canvas>
+        </div>
+      </section>
+
+      <!-- PRESETS BAR -->
+      <section class="presets-bar" aria-label="Perfiles de ecualización">
+        <div id="presets-list" class="presets-list"></div>
+        <div class="presets-actions">
+          <button type="button" id="btn-save-preset" class="btn-secondary">+ Guardar preset</button>
+        </div>
+      </section>
+
+      <!-- STAGE 2: MAIN HARDWARE DJ CONSOLE -->
+      <main class="mixer-grid">
+        <!-- MODULE 1: DJ ISOLATOR (HYBRID ROTATING DIALS + VERTICAL LEVERS) -->
+        <section class="deck-panel isolator-panel">
+          <div class="panel-header">
+            <span class="panel-heading">Isolator DJ</span>
+            <span class="panel-hint">Mueve la palanca · gira la rueda</span>
+          </div>
+          <div id="isolator-channels" class="isolator-channels"></div>
+        </section>
+
+        <!-- MODULE 2: 10-BAND GRAPHIC MIXER -->
+        <section class="deck-panel bands-panel">
+          <div class="panel-header">
+            <span class="panel-heading">Ecualizador 10 bandas</span>
+            <span class="panel-hint">Doble clic = 0 dB · Rueda ratón = ajuste fino</span>
+          </div>
+          <div id="bands-channels" class="bands-channels"></div>
+        </section>
+
+        <!-- MODULE 3: OBS-STYLE MASTER STEREO METER -->
+        <section class="deck-panel master-panel">
+          <div class="panel-header">
+            <span class="panel-heading">Master L / R</span>
+            <span id="clip-badge" class="clip-badge">OK</span>
+          </div>
+
+          <div class="obs-meter-shell">
+            <div class="obs-meter-bars">
+              <div class="meter-col">
+                <div class="meter-track" id="meter-track-l">
+                  <div class="meter-fill" id="meter-fill-l"></div>
+                  <div class="meter-hold" id="meter-hold-l"></div>
+                </div>
+                <span class="meter-ch-label">L</span>
+              </div>
+              <div class="meter-col">
+                <div class="meter-track" id="meter-track-r">
+                  <div class="meter-fill" id="meter-fill-r"></div>
+                  <div class="meter-hold" id="meter-hold-r"></div>
+                </div>
+                <span class="meter-ch-label">R</span>
+              </div>
+              <div class="meter-scale" aria-hidden="true">
+                <span>0</span>
+                <span>-6</span>
+                <span>-12</span>
+                <span>-18</span>
+                <span>-24</span>
+                <span>-30</span>
+                <span>-36</span>
+                <span>-42</span>
+                <span>-48</span>
+                <span>-54</span>
+                <span>-60</span>
+              </div>
+            </div>
+
+            <div class="meter-readouts">
+              <div class="meter-num-row">
+                <span class="meter-tag">Pico L</span>
+                <strong id="num-peak-l">-60.0 dB</strong>
+              </div>
+              <div class="meter-num-row">
+                <span class="meter-tag">Pico R</span>
+                <strong id="num-peak-r">-60.0 dB</strong>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- APO SETUP MODAL -->
+    <div id="apo-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="apo-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="apo-modal-title">Motor global Equalizer APO</h2>
+          <button type="button" id="btn-close-apo-modal" class="btn-ghost">Cerrar</button>
+        </div>
+        <div class="modal-body">
+          <p id="modal-apo-summary" class="modal-summary"></p>
+          <ol class="setup-steps">
+            <li>
+              <strong>Instalar Equalizer APO</strong> (open-source, 0 ms de latencia, offline). Al terminar su instalador, marca tus salidas de audio (Altavoces / KZ y FreeBuds 6i).
+            </li>
+            <li>
+              <strong>Vincular con DJ Deck</strong> — añade automáticamente la línea <code>Include</code> en <code>config.txt</code> apuntando a <code>C:\ProgramData\dj-deck\dj_deck.txt</code> (sin pedir admin nunca más).
+            </li>
+            <li>
+              <strong>Listo</strong> — todo lo que suene en YouTube, Brave, Discord o juegos pasará por esta consola al instante.
+            </li>
+          </ol>
+          <div class="path-box">
+            <span class="path-label">Archivo de filtros en vivo:</span>
+            <code id="modal-eq-path"></code>
+          </div>
+          <p id="modal-feedback" class="modal-feedback hidden"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btn-modal-download" class="btn-secondary">1. Descargar APO</button>
+          <button type="button" id="btn-modal-link" class="btn-accent">2. Vincular APO</button>
+          <button type="button" id="btn-modal-configurator" class="btn-secondary">3. Selector salidas</button>
+          <button type="button" id="btn-modal-recheck" class="btn-ghost">Verificar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SAVE PRESET MODAL -->
+    <div id="preset-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="preset-modal-title">
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <h2 id="preset-modal-title">Guardar perfil personalizado</h2>
+          <button type="button" id="btn-close-preset-modal" class="btn-ghost">Cerrar</button>
+        </div>
+        <div class="modal-body">
+          <label class="field-label" for="input-preset-name">Nombre del preset</label>
+          <input id="input-preset-name" class="text-input" type="text" maxlength="28" placeholder="Ej. Techno 3AM / Mis KZ" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btn-cancel-preset" class="btn-ghost">Cancelar</button>
+          <button type="button" id="btn-confirm-preset" class="btn-accent">Guardar</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,31 @@
+[package]
+name = "dj-deck"
+version = "1.0.0"
+description = "100% offline system-wide Nightclub DJ Equalizer console in Rust + Tauri v2 with Equalizer APO engine and live WASAPI loopback FFT spectrum & stereo meters"
+authors = ["JHT (DJCUCARACHA)"]
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "dj_deck_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+cpal = "0.15"
+
+[profile.release]
+panic = "abort"
+codegen-units = 4
+lto = "thin"
+opt-level = "s"
+strip = true
