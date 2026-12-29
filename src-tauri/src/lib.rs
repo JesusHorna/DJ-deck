@@ -42,10 +42,28 @@ fn apply_eq(mut next_state: EqState, app: State<AppState>) -> Result<ApplyResult
     apo::sanitize_state(&mut next_state);
     let res = apo::write_apo_config(&next_state)?;
     apo::save_state(&next_state)?;
+    let should_meter = !next_state.power_off && next_state.live_monitor;
+    app.meter.set_enabled(should_meter);
     if let Ok(mut guard) = app.eq.lock() {
         *guard = next_state;
     }
     Ok(res)
+}
+
+#[tauri::command]
+fn set_meter_active(active: bool, app: State<AppState>) {
+    let allowed = app
+        .eq
+        .lock()
+        .map(|s| !s.power_off && s.live_monitor)
+        .unwrap_or(false);
+    app.meter.set_enabled(active && allowed);
+}
+
+#[tauri::command]
+fn unlink_apo(app: State<AppState>) -> Result<ApoStatus, String> {
+    app.meter.set_enabled(false);
+    apo::unlink_equalizer_apo()
 }
 
 #[tauri::command]
@@ -102,7 +120,8 @@ fn delete_custom_preset(id: String, app: State<AppState>) -> Result<Vec<CustomPr
 pub fn run() {
     let initial_state = apo::load_state();
     let _ = apo::write_apo_config(&initial_state);
-    let meter = LoopbackMeter::start();
+    let start_meter = !initial_state.power_off && initial_state.live_monitor;
+    let meter = LoopbackMeter::start(start_meter);
 
     tauri::Builder::default()
         .manage(AppState {
@@ -112,9 +131,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_initial_state,
             apply_eq,
+            set_meter_active,
             get_audio_telemetry,
             get_apo_status,
             link_apo,
+            unlink_apo,
             open_apo_configurator,
             open_apo_website,
             list_output_devices,

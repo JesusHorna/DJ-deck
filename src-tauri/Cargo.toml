@@ -1,6 +1,6 @@
 [package]
 name = "dj-deck"
-version = "1.0.0"
+version = "1.1.0"
 description = "100% offline system-wide Nightclub DJ Equalizer console in Rust + Tauri v2 with Equalizer APO engine and live WASAPI loopback FFT spectrum & stereo meters"
 authors = ["JHT (DJCUCARACHA)"]
 edition = "2021"

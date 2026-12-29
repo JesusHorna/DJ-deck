@@ -19,8 +19,16 @@ pub struct CustomPreset {
     pub bands: [f64; 10],
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EqState {
+    #[serde(default)]
+    pub power_off: bool,
+    #[serde(default = "default_true")]
+    pub live_monitor: bool,
     pub bypass: bool,
     pub auto_anti_clip: bool,
     pub preamp_db: f64,
@@ -40,6 +48,8 @@ pub struct EqState {
 impl Default for EqState {
     fn default() -> Self {
         Self {
+            power_off: false,
+            live_monitor: true,
             bypass: false,
             auto_anti_clip: false,
             preamp_db: 0.0,
@@ -358,7 +368,7 @@ pub fn compute_peak_curve_db(state: &EqState) -> f64 {
 
 pub fn write_apo_config(state: &EqState) -> Result<ApplyResult, String> {
     let peak_curve_db = compute_peak_curve_db(state);
-    let effective_preamp_db = if state.bypass {
+    let effective_preamp_db = if state.power_off || state.bypass {
         0.0
     } else if state.auto_anti_clip {
         (state.preamp_db - peak_curve_db.max(0.0)).clamp(-24.0, 20.0)
@@ -370,7 +380,9 @@ pub fn write_apo_config(state: &EqState) -> Result<ApplyResult, String> {
     out.push_str("# DJ Deck — Consola DJ Global (100% Offline, GPL-3.0-or-later)\n");
     out.push_str("# Generado automáticamente. No editar a mano.\n");
 
-    if state.bypass {
+    if state.power_off {
+        out.push_str("# APAGADO (MODO NORMAL) — 0 filtros activos, audio 100% original\n");
+    } else if state.bypass {
         out.push_str("# BYPASS ACTIVO — audio pasando sin procesar\n");
     } else {
         let dev = state.device_filter.trim();
@@ -529,6 +541,57 @@ try {{ Restart-Service -Name audiosrv -Force -ErrorAction SilentlyContinue }} ca
         return Err("No se pudo confirmar la línea Include en config.txt.".to_string());
     }
     Ok(new_status)
+}
+
+pub fn unlink_equalizer_apo() -> Result<ApoStatus, String> {
+    let status = check_apo_status();
+    // Always clear dj_deck.txt immediately even if APO isn't installed
+    let _ = fs::write(
+        eq_deck_txt_path(),
+        "# DJ Deck — Desvinculado (audio 100% original)\n",
+    );
+    if !status.installed {
+        return Ok(check_apo_status());
+    }
+    let config_txt = status
+        .config_txt_path
+        .ok_or_else(|| "No se encontró config.txt de Equalizer APO.".to_string())?;
+
+    let script_path = app_data_dir().join("unlink_apo.ps1");
+    let escaped_config = config_txt.replace('\'', "''");
+    let script = format!(
+        r##"$ErrorActionPreference = 'Stop'
+$cfg = '{cfg}'
+if (Test-Path $cfg) {{
+    $lines = Get-Content -Path $cfg -Encoding UTF8
+    $cleaned = @()
+    foreach ($line in $lines) {{
+        $trim = $line.Trim()
+        if ($trim -match '^#\s*Vinculado con (EQ|DJ) Deck$') {{ continue }}
+        if ($trim -match '^Include:' -and ($trim -like '*eq_deck.txt*' -or $trim -like '*dj_deck.txt*')) {{ continue }}
+        $cleaned += $line
+    }}
+    Set-Content -Path $cfg -Value $cleaned -Encoding UTF8
+}}
+try {{ Restart-Service -Name audiosrv -Force -ErrorAction SilentlyContinue }} catch {{}}
+"##,
+        cfg = escaped_config
+    );
+
+    fs::write(&script_path, script).map_err(|e| e.to_string())?;
+    let ps_cmd = format!(
+        "$p = '{}'; Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File \"' + $p + '\"')",
+        script_path.to_string_lossy().replace('\'', "''")
+    );
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_cmd])
+        .output()
+        .map_err(|e| format!("Error al lanzar elevación UAC: {}", e))?;
+    let _ = fs::remove_file(&script_path);
+    if !out.status.success() {
+        return Err("Se canceló el permiso de administrador al desvincular APO.".to_string());
+    }
+    Ok(check_apo_status())
 }
 
 pub fn open_apo_configurator() -> Result<(), String> {

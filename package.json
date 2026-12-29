@@ -1,7 +1,7 @@
 {
   "name": "dj-deck",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "100% offline system-wide Nightclub DJ Equalizer console for Windows (Equalizer APO + live WASAPI FFT spectrum)",
   "license": "GPL-3.0-or-later",
   "type": "module",

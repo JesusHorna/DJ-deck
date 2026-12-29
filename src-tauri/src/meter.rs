@@ -1,6 +1,7 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::Serialize;
 use std::f32::consts::PI;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -66,14 +67,35 @@ impl MeterShared {
 
 pub struct LoopbackMeter {
     shared: Arc<Mutex<MeterShared>>,
+    enabled: Arc<AtomicBool>,
 }
 
 impl LoopbackMeter {
-    pub fn start() -> Self {
+    pub fn start(initially_enabled: bool) -> Self {
         let shared = Arc::new(Mutex::new(MeterShared::new()));
+        let enabled = Arc::new(AtomicBool::new(initially_enabled));
         let bg = Arc::clone(&shared);
-        thread::spawn(move || loopback_worker(bg));
-        Self { shared }
+        let en = Arc::clone(&enabled);
+        thread::spawn(move || loopback_worker(bg, en));
+        Self { shared, enabled }
+    }
+
+    pub fn set_enabled(&self, on: bool) {
+        self.enabled.store(on, Ordering::SeqCst);
+        if !on {
+            if let Ok(mut s) = self.shared.lock() {
+                s.rms_l_db = -60.0;
+                s.rms_r_db = -60.0;
+                s.peak_l_db = -60.0;
+                s.peak_r_db = -60.0;
+                s.hold_l_db = -60.0;
+                s.hold_r_db = -60.0;
+                s.clip_l_until = None;
+                s.clip_r_until = None;
+                s.spectrum = [0.0; SPECTRUM_BANDS];
+                s.capture_active = false;
+            }
+        }
     }
 
     pub fn snapshot(&self) -> AudioTelemetry {
@@ -373,15 +395,32 @@ fn fft_radix2(re: &mut [f32; FFT_SIZE], im: &mut [f32; FFT_SIZE]) {
     }
 }
 
-fn loopback_worker(shared: Arc<Mutex<MeterShared>>) {
-    loop {
+fn loopback_worker(shared: Arc<Mutex<MeterShared>>, enabled: Arc<AtomicBool>) {
+    // One-time initial active device name lookup even if meter starts paused
+    if let Some(dev) = cpal::default_host().default_output_device() {
+        if let Ok(name) = dev.name() {
+            if let Ok(mut s) = shared.lock() {
+                s.active_device = name;
+            }
+        }
+    }
+
+    'outer_reopen: loop {
+        if !enabled.load(Ordering::Relaxed) {
+            if let Ok(mut s) = shared.lock() {
+                s.capture_active = false;
+            }
+            thread::sleep(Duration::from_millis(200));
+            continue;
+        }
+
         let host = cpal::default_host();
         let Some(device) = host.default_output_device() else {
             if let Ok(mut s) = shared.lock() {
                 s.active_device = "Sin salida de audio".to_string();
                 s.capture_active = false;
             }
-            thread::sleep(Duration::from_millis(1200));
+            thread::sleep(Duration::from_millis(2000));
             continue;
         };
 
@@ -458,12 +497,12 @@ fn loopback_worker(shared: Arc<Mutex<MeterShared>>) {
             if let Ok(mut s) = shared.lock() {
                 s.capture_active = false;
             }
-            thread::sleep(Duration::from_millis(1500));
+            thread::sleep(Duration::from_millis(2500));
             continue;
         };
 
         if stream.play().is_err() {
-            thread::sleep(Duration::from_millis(1500));
+            thread::sleep(Duration::from_millis(2500));
             continue;
         }
 
@@ -471,18 +510,29 @@ fn loopback_worker(shared: Arc<Mutex<MeterShared>>) {
             s.capture_active = true;
         }
 
-        // Stay attached until error or Windows default output device switches
+        // Stay attached until paused, error, or Windows default output device switches (checked gently every 4.5s)
+        let mut ticks_since_dev_check = 0u32;
         loop {
-            thread::sleep(Duration::from_millis(1200));
-            if error_flag.load(std::sync::atomic::Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(150));
+            if !enabled.load(Ordering::Relaxed) {
                 break;
             }
-            let current_name = cpal::default_host()
-                .default_output_device()
-                .and_then(|d| d.name().ok())
-                .unwrap_or_default();
-            if !current_name.is_empty() && current_name != dev_name {
-                break;
+            if error_flag.load(Ordering::Relaxed) {
+                drop(stream);
+                // Back off gently so fullscreen games initializing WASAPI aren't contended
+                thread::sleep(Duration::from_millis(2500));
+                continue 'outer_reopen;
+            }
+            ticks_since_dev_check += 1;
+            if ticks_since_dev_check >= 30 {
+                ticks_since_dev_check = 0;
+                let current_name = cpal::default_host()
+                    .default_output_device()
+                    .and_then(|d| d.name().ok())
+                    .unwrap_or_default();
+                if !current_name.is_empty() && current_name != dev_name {
+                    break;
+                }
             }
         }
         drop(stream);

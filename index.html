@@ -31,11 +31,30 @@
             <span id="apo-pill-text">Comprobando APO...</span>
           </button>
 
-          <button type="button" id="btn-bypass" class="bypass-switch active" aria-pressed="false" title="Atajo: tecla B">
+          <button type="button" id="btn-bypass" class="bypass-switch active" aria-pressed="false" title="Comparar sin EQ / con EQ (Atajo: tecla B)">
             <span id="bypass-label">EQ Activo</span>
+          </button>
+
+          <button type="button" id="btn-power" class="power-switch" aria-pressed="false" title="Apaga por completo DJ Deck: 0 filtros, libera audio WASAPI y deja el PC normal para juegos (Atajo: tecla P)">
+            <svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true">
+              <path d="M10 2.5v6.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <path d="M6.2 4.8a6.8 6.8 0 1 0 7.6 0" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            <span id="power-label">Apagar</span>
           </button>
         </div>
       </header>
+
+      <!-- POWER OFF BANNER (Game-Safe / Stock Windows Audio Mode) -->
+      <section id="power-banner" class="power-banner hidden" aria-live="polite">
+        <div class="power-banner-copy">
+          <strong>DJ Deck apagado: Modo PC normal (seguro para juegos)</strong>
+          <span>0 filtros en Equalizer APO, captura WASAPI liberada y 0 % uso en segundo plano. Tu audio está 100 % original.</span>
+        </div>
+        <div class="apo-banner-actions">
+          <button type="button" id="btn-power-resume" class="btn-accent">Encender DJ Deck</button>
+        </div>
+      </section>
 
       <!-- APO SETUP BANNER (shown automatically if Equalizer APO isn't installed or linked) -->
       <section id="apo-banner" class="apo-banner hidden" aria-live="polite">
@@ -61,6 +80,11 @@
           </div>
 
           <div class="stage-right-group">
+            <label class="toggle-chip" title="Captura el audio de Windows en vivo para mover el espectro FFT y vúmetros (se pausa automáticamente al minimizar)">
+              <input type="checkbox" id="chk-monitor" checked />
+              <span>Monitor FFT</span>
+            </label>
+
             <label class="toggle-chip" title="Si lo activas, baja el volumen general para compensar picos positivos (desactívalo para máxima potencia)">
               <input type="checkbox" id="chk-anticlip" />
               <span>Anti-Clip seguro</span>
@@ -190,6 +214,7 @@
           <p id="modal-feedback" class="modal-feedback hidden"></p>
         </div>
         <div class="modal-footer">
+          <button type="button" id="btn-modal-unlink" class="btn-danger" title="Quita la línea Include de config.txt y deja Windows como de fábrica">Desvincular APO</button>
           <button type="button" id="btn-modal-download" class="btn-secondary">1. Descargar APO</button>
           <button type="button" id="btn-modal-link" class="btn-accent">2. Vincular APO</button>
           <button type="button" id="btn-modal-configurator" class="btn-secondary">3. Selector salidas</button>

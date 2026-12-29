@@ -79,6 +79,8 @@ const BUILTIN_PRESETS = [
 ];
 
 let eqState = {
+  power_off: false,
+  live_monitor: true,
   bypass: false,
   auto_anti_clip: false,
   preamp_db: 0,
@@ -99,6 +101,7 @@ let apoStatus = null;
 let liveSpectrum = new Array(32).fill(0);
 let applyTimer = null;
 let toastTimer = null;
+let telemetryTimer = null;
 
 // Control registry for fast synchronized DOM updates (dial + lever + readout)
 const controlRefs = new Map();
@@ -512,8 +515,10 @@ function renderAllControls() {
   }
   updateKillButtons();
   updateBypassUi();
+  updatePowerUi();
   updateBoothThemeUi();
   $("chk-anticlip").checked = eqState.auto_anti_clip;
+  $("chk-monitor").checked = eqState.live_monitor !== false;
   $("select-device-filter").value = eqState.device_filter || "all";
   updatePresetHighlight();
   drawSpectrumAndCurve();
@@ -522,10 +527,45 @@ function renderAllControls() {
 function updateBypassUi() {
   const btn = $("btn-bypass");
   const label = $("bypass-label");
-  btn.classList.toggle("bypassed", eqState.bypass);
+  const inactive = eqState.power_off || eqState.bypass;
+  btn.classList.toggle("bypassed", inactive);
+  btn.disabled = Boolean(eqState.power_off);
   btn.setAttribute("aria-pressed", String(eqState.bypass));
-  label.textContent = eqState.bypass ? "Bypass (Sin EQ)" : "EQ Activo";
-  document.body.classList.toggle("is-bypassed", eqState.bypass);
+  label.textContent = eqState.power_off
+    ? "Apagado"
+    : eqState.bypass
+      ? "Bypass (Sin EQ)"
+      : "EQ Activo";
+  document.body.classList.toggle("is-bypassed", eqState.bypass && !eqState.power_off);
+}
+
+function updatePowerUi() {
+  const isOff = Boolean(eqState.power_off);
+  const btn = $("btn-power");
+  const label = $("power-label");
+  const banner = $("power-banner");
+  btn.classList.toggle("is-off", isOff);
+  btn.setAttribute("aria-pressed", String(isOff));
+  label.textContent = isOff ? "Encender" : "Apagar";
+  banner.classList.toggle("hidden", !isOff);
+  document.body.classList.toggle("is-powered-off", isOff);
+  if (isOff) {
+    resetLiveMetersVisual();
+  }
+}
+
+function resetLiveMetersVisual() {
+  liveSpectrum = new Array(32).fill(0);
+  $("meter-fill-l").style.height = "0%";
+  $("meter-fill-r").style.height = "0%";
+  $("meter-hold-l").style.bottom = "0%";
+  $("meter-hold-r").style.bottom = "0%";
+  $("num-peak-l").textContent = "-60.0 dB";
+  $("num-peak-r").textContent = "-60.0 dB";
+  const clipBadge = $("clip-badge");
+  clipBadge.textContent = eqState.power_off ? "OFF" : "OK";
+  clipBadge.classList.remove("clipping");
+  drawSpectrumAndCurve();
 }
 
 function normalizeBoothTheme(theme) {
@@ -790,7 +830,8 @@ function drawSpectrumAndCurve() {
   // Combined Biquad Response Curve
   const fs = 48000;
   const filters = [];
-  if (!eqState.bypass) {
+  const curveDisabled = eqState.power_off || eqState.bypass;
+  if (!curveDisabled) {
     const lowG = eqState.kill_low ? -24 : eqState.iso_low;
     const midG = eqState.kill_mid ? -24 : eqState.iso_mid;
     const highG = eqState.kill_high ? -24 : eqState.iso_high;
@@ -825,7 +866,7 @@ function drawSpectrumAndCurve() {
   for (const pt of points) ctx.lineTo(pt.x, pt.y);
   ctx.lineTo(points[points.length - 1].x, zeroY);
   ctx.closePath();
-  ctx.fillStyle = eqState.bypass ? "rgba(148,163,184,0.08)" : `${accent}24`;
+  ctx.fillStyle = curveDisabled ? "rgba(148,163,184,0.08)" : `${accent}24`;
   ctx.fill();
 
   // Glowing curve line
@@ -834,15 +875,15 @@ function drawSpectrumAndCurve() {
     if (i === 0) ctx.moveTo(points[i].x, points[i].y);
     else ctx.lineTo(points[i].x, points[i].y);
   }
-  ctx.strokeStyle = eqState.bypass ? "rgba(148,163,184,0.55)" : accent;
+  ctx.strokeStyle = curveDisabled ? "rgba(148,163,184,0.55)" : accent;
   ctx.lineWidth = 2.4;
-  ctx.shadowColor = eqState.bypass ? "transparent" : accent;
-  ctx.shadowBlur = eqState.bypass ? 0 : 10;
+  ctx.shadowColor = curveDisabled ? "transparent" : accent;
+  ctx.shadowBlur = curveDisabled ? 0 : 10;
   ctx.stroke();
   ctx.shadowBlur = 0;
 
   // Control dots at the 10 EQ bands
-  if (!eqState.bypass) {
+  if (!curveDisabled) {
     for (let i = 0; i < 10; i++) {
       const f = BAND_FREQS[i];
       let db = 0;
@@ -867,7 +908,29 @@ function dbToMeterPct(db) {
   return Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
 }
 
+function shouldRunTelemetry() {
+  return !document.hidden && !eqState.power_off && eqState.live_monitor !== false;
+}
+
+function syncTelemetryLifecycle() {
+  const active = shouldRunTelemetry();
+  if (invoke) {
+    invoke("set_meter_active", { active }).catch(() => {});
+  }
+  clearTimeout(telemetryTimer);
+  telemetryTimer = null;
+  if (active) {
+    pollTelemetryLoop();
+  } else {
+    resetLiveMetersVisual();
+  }
+}
+
 async function pollTelemetryLoop() {
+  if (!shouldRunTelemetry()) {
+    telemetryTimer = null;
+    return;
+  }
   if (invoke) {
     try {
       const t = await invoke("get_audio_telemetry");
@@ -900,7 +963,9 @@ async function pollTelemetryLoop() {
       // Ignore transient IPC error on window close
     }
   }
-  setTimeout(pollTelemetryLoop, 33);
+  if (shouldRunTelemetry()) {
+    telemetryTimer = setTimeout(pollTelemetryLoop, 33);
+  }
 }
 
 // =========================================================================
@@ -949,6 +1014,27 @@ async function handleLinkApo() {
     fb.textContent = "Vinculado con éxito. Ya estás ecualizando todo Windows en tiempo real.";
     showToast("Equalizer APO vinculado — audio global activo");
     scheduleApplyEq(true);
+  } catch (err) {
+    fb.textContent = String(err);
+    showToast(String(err));
+  }
+}
+
+async function handleUnlinkApo() {
+  if (!invoke) return;
+  const fb = $("modal-feedback");
+  fb.textContent = "Acepta el aviso de administrador para desvincular DJ Deck de config.txt...";
+  fb.classList.remove("hidden");
+  try {
+    const status = await invoke("unlink_apo");
+    eqState.power_off = true;
+    renderApoStatus(status);
+    updateBypassUi();
+    updatePowerUi();
+    scheduleApplyEq(true);
+    syncTelemetryLifecycle();
+    fb.textContent = "Desvinculado. config.txt restaurado sin filtros de DJ Deck y audio reiniciado.";
+    showToast("Equalizer APO desvinculado — Windows restaurado");
   } catch (err) {
     fb.textContent = String(err);
     showToast(String(err));
@@ -1017,24 +1103,62 @@ function wireEvents() {
     });
   });
 
+  // Master Power OFF / ON switch (Game-Safe stock audio mode)
+  const togglePower = (forceOff = null) => {
+    eqState.power_off = forceOff === null ? !eqState.power_off : Boolean(forceOff);
+    updateBypassUi();
+    updatePowerUi();
+    scheduleApplyEq(true);
+    syncTelemetryLifecycle();
+    showToast(
+      eqState.power_off
+        ? "DJ Deck apagado — audio normal y WASAPI liberado (seguro para juegos)"
+        : "DJ Deck encendido — ecualización y monitor activos"
+    );
+  };
+
+  $("btn-power").addEventListener("click", () => togglePower());
+  $("btn-power-resume").addEventListener("click", () => togglePower(false));
+
   // Bypass switch
   $("btn-bypass").addEventListener("click", () => {
+    if (eqState.power_off) return;
     eqState.bypass = !eqState.bypass;
     updateBypassUi();
     scheduleApplyEq(true);
     drawSpectrumAndCurve();
   });
 
-  // Keyboard shortcut B for quick A/B Bypass
+  // Keyboard shortcuts: B = Bypass A/B, P = Master Power OFF/ON
   window.addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
-    if (e.key.toLowerCase() === "b" && !e.ctrlKey && !e.altKey) {
+    const k = e.key.toLowerCase();
+    if (k === "p" && !e.ctrlKey && !e.altKey) {
+      togglePower();
+    } else if (k === "b" && !e.ctrlKey && !e.altKey && !eqState.power_off) {
       eqState.bypass = !eqState.bypass;
       updateBypassUi();
       scheduleApplyEq(true);
       drawSpectrumAndCurve();
       showToast(eqState.bypass ? "Bypass A/B: audio original" : "Bypass A/B: EQ activo");
     }
+  });
+
+  // Live WASAPI FFT Monitor toggle
+  $("chk-monitor").addEventListener("change", (e) => {
+    eqState.live_monitor = e.target.checked;
+    scheduleApplyEq(true);
+    syncTelemetryLifecycle();
+    showToast(
+      eqState.live_monitor
+        ? "Monitor FFT en vivo activado"
+        : "Monitor FFT apagado (cero captura WASAPI)"
+    );
+  });
+
+  // Automatically release WASAPI loopback & pause GPU canvas when minimized or covered by fullscreen game
+  document.addEventListener("visibilitychange", () => {
+    syncTelemetryLifecycle();
   });
 
   // Anti-Clip toggle
@@ -1080,6 +1204,7 @@ function wireEvents() {
     if (e.target === $("apo-modal")) $("apo-modal").classList.add("hidden");
   });
 
+  $("btn-modal-unlink").addEventListener("click", handleUnlinkApo);
   $("btn-banner-download").addEventListener("click", handleOpenDownload);
   $("btn-modal-download").addEventListener("click", handleOpenDownload);
   $("btn-banner-link").addEventListener("click", handleLinkApo);
@@ -1168,7 +1293,7 @@ async function bootstrap() {
 
   renderPresets();
   renderAllControls();
-  pollTelemetryLoop();
+  syncTelemetryLifecycle();
 }
 
 bootstrap();

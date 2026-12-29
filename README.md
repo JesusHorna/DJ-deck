@@ -12,7 +12,8 @@ Consola de ecualización DJ global para todo el PC (YouTube, navegadores, juegos
 - **Isolator DJ de 4 canales (`Ganancia hasta +20 dB`, `Bajos 95 Hz`, `Medios 1 kHz`, `Agudos 8.5 kHz`)** con botones **Kill (`-24 dB`)** instantáneos por banda.
 - **Ecualizador gráfico/paramétrico de 10 bandas (`31 Hz` – `16 kHz`, hasta `+15 dB`)** con mini-ruedas sincronizadas, faders verticales con marcas de escala y curva matemática Biquad exacta en vivo.
 - **Analizador FFT de 32 bandas + Master L/R estilo OBS:** captura en vivo el audio del sistema vía WASAPI Loopback en Rust puro (sin drivers virtuales), con indicadores de retención de pico (*peak hold*), aviso `CLIP` y detección automática al cambiar de salida de audio.
-- **Protección Anti-Clip opcional + Bypass A/B (`tecla B`):** compara audio crudo vs ecualizado al instante sin cortes ni clics.
+- **Botón de Apagado Maestro (`tecla P`) + Modo Seguro para Juegos:** un clic limpia todos los filtros de `dj_deck.txt`, libera por completo la captura WASAPI Loopback y detiene el renderizado del espectro (`0 %` CPU/GPU, audio 100 % original). Además, al minimizar la ventana o abrir un juego en pantalla completa, la captura WASAPI y el canvas se pausan automáticamente.
+- **Protección Anti-Clip opcional + Bypass A/B (`tecla B`) + Desvincular APO en 1 clic:** compara audio crudo vs ecualizado al instante o restaura `config.txt` de Windows sin filtros.
 - **Perfiles integrados + presets propios:** `Flat`, `KZ ZS10 Pro X`, `FreeBuds 6i`, `Club 3AM`, `Bass Monster`, `YouTube Voz`, `FPS / Pasos`, `Modo Noche` y guardado local ilimitado.
 - **3 modos de iluminación de cabina:** `Búnker 3AM` (carmesí/ámbar), `Afterglow` (cian láser/magenta) y `Vinyl Rosa` (fucsia club/esmeralda).
 - **100% offline y privado:** cero cuentas, cero telemetría, cero conexiones salientes desde la aplicación.
